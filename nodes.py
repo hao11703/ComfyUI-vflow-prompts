@@ -164,7 +164,7 @@ class VFlowPromptBrowserNode:
         author_arr = chunk.get("a", [])
         author_entry = author_arr[row[3]] if isinstance(row[3], int) and row[3] < len(author_arr) else ["creator", ""]
         handle = str(author_entry[0]).lstrip("@")
-        creator_url = f"{ORIGIN}/creators/{handle}/" if handle else f"{ORIGIN}/creators/"
+        creator_url = f"{ORIGIN}/creators/{handle.lower()}/" if handle else f"{ORIGIN}/creators/"
 
         mod_slug = hdr["mod"][meta_arr[row_i] & 15]
         km = cat_arr[row_i]
