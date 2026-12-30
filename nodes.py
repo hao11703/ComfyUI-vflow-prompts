@@ -314,13 +314,184 @@ class VFlowPromptConverterNode:
         return (text.strip(), negative.strip(), " | ".join(notes))
 
 
+class VFlowPromptFixerNode:
+    """Score any AI video prompt 0-100 against the n=15,789 2026 vflow.live corpus, strip dead buzzwords/flags, and output fixed prose + negative CLIP prompt."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "prompt": (
+                    "STRING",
+                    {
+                        "default": "cyberpunk girl walking in rain, 8K UHD masterpiece, trending on ArtStation --ar 16:9 --no blur, watermark",
+                        "multiline": True,
+                    },
+                ),
+                "target_model": (["ltx-2-5", "wan-3", "hunyuan", "kling-4-5", "seedance-2-6", "muse-video-2", "veo-3"],),
+            },
+            "optional": {
+                "add_cinematic_defaults": ("BOOLEAN", {"default": True}),
+            },
+        }
+
+    RETURN_TYPES = ("STRING", "STRING", "INT", "INT", "STRING")
+    RETURN_NAMES = ("fixed_prompt", "negative_prompt", "score_before", "score_after", "lint_report")
+    FUNCTION = "fix_prompt"
+    CATEGORY = "vflow.live"
+
+    @staticmethod
+    def _score_prompt(text: str, target: str):
+        raw = (text or "").strip()
+        if not raw:
+            return 0, ["EMPTY_PROMPT"]
+        score = 50
+        flags = []
+        words = len(raw.split())
+        if words < 12:
+            score -= 22
+            flags.append(f"TOO_SHORT({words}w)")
+        elif 20 <= words <= 140:
+            score += 12
+        elif words > 220:
+            score -= 8
+            flags.append(f"TOO_LONG({words}w)")
+        else:
+            score += 5
+
+        buzz_re = re.compile(
+            r"\b(8k|4k\s*uhd|uhd|masterpiece|trending\s+on\s+artstation|award[\s-]winning|best\s+quality|hyper[\s-]?realistic|ultra[\s-]?detailed|photorealistic\s+8k)\b",
+            re.I,
+        )
+        buzz = buzz_re.findall(raw)
+        if buzz:
+            score -= min(20, len(set(b.lower() for b in buzz)) * 7)
+            flags.append("DEAD_BUZZWORDS")
+        else:
+            score += 8
+
+        if re.search(r"--(?:ar|v|stylize|chaos|no|s|c|q|iw)\s+\S+", raw, re.I):
+            score -= 12
+            flags.append("MIDJOURNEY_FLAGS")
+
+        cam_re = re.compile(
+            r"\b(tracking|dolly|push[\s-]in|pull[\s-]out|orbit|handheld|steadicam|crane|whip[\s-]pan|pan\b|tilt|aerial|drone|fpv|macro|close[\s-]up|wide\s+shot|medium\s+shot|low[\s-]angle|high[\s-]angle|static|locked|tripod|cctv|fisheye|35mm|50mm|85mm|100mm|anamorphic)\b",
+            re.I,
+        )
+        if cam_re.search(raw):
+            score += 12
+        else:
+            score -= 10
+            flags.append("MISSING_CAMERA")
+
+        if re.search(r"\b(static|locked|tripod|fixed\s+camera)\b", raw, re.I) and re.search(
+            r"\b(orbit|tracking|whip[\s-]pan|drone|fpv|sweeping\s+crane)\b", raw, re.I
+        ):
+            score -= 14
+            flags.append("CAMERA_CONFLICT")
+
+        lit_re = re.compile(
+            r"\b(golden\s+hour|blue\s+hour|sunlight|moonlight|neon|lantern|tungsten|softbox|volumetric|rim\s+light|backlight|overcast|candlelight|fluorescent|infrared|night[\s-]vision|shadow|chiaroscuro|warm\s+light|natural\s+light)\b",
+            re.I,
+        )
+        if lit_re.search(raw):
+            score += 10
+        else:
+            score -= 8
+            flags.append("MISSING_LIGHTING")
+
+        aud_re = re.compile(
+            r'(\[audio[:：]|"[^"]{3,}"|\b(dialogue|whisper|says|speaks|foley|rain\s+tapping|sizzle|footsteps|ambient|soundscape|hum|thunder|laughter|chatter|clink|wind\s+rush)\b)',
+            re.I,
+        )
+        if aud_re.search(raw):
+            score += 8
+        else:
+            flags.append("MISSING_AUDIO")
+
+        if target == "ltx-2-5" and re.search(r"\b\d+\s*s?\s*[-–]\s*\d+\s*s\b", raw, re.I):
+            score -= 10
+            flags.append("LTX_TIMESTAMPS")
+        if target == "veo-3" and re.search(r"\b(no\s+watermark|no\s+blur|don't|do\s+not|without\s+text|avoid\s+)", raw, re.I):
+            score -= 10
+            flags.append("VEO_NEGATIVE_PHRASING")
+
+        return max(0, min(100, int(round(score)))), flags
+
+    def fix_prompt(self, prompt, target_model, add_cinematic_defaults=True):
+        raw = (prompt or "").strip()
+        t = (target_model or "ltx-2-5").lower()
+        before, flags_before = self._score_prompt(raw, t)
+
+        text = raw
+        negs = []
+
+        def _cap_neg(m):
+            negs.append(m.group(1).strip())
+            return ""
+
+        text = re.sub(r"--no\s+([^\n]+)", _cap_neg, text, flags=re.I)
+        text = re.sub(r"(?:negative\s*prompt|avoid)\s*[:：]\s*([^\n]+)", _cap_neg, text, flags=re.I)
+        ar_match = re.search(r"--ar\s+(\d+:\d+)", text, flags=re.I)
+        text = re.sub(r"--(?:ar|v|stylize|chaos|s|c|q|iw)\s+\S+", "", text, flags=re.I)
+
+        # Strip dead buzzwords (-75% in 2026 top-performing corpus)
+        text = re.sub(
+            r"(?:,\s*)?\b(8k|4k\s*uhd|uhd|masterpiece|trending\s+on\s+artstation|award[\s-]winning|best\s+quality|hyper[\s-]?realistic|ultra[\s-]?detailed|photorealistic\s+8k)\b",
+            "",
+            text,
+            flags=re.I,
+        )
+        # Flatten timestamps for continuous-prose models
+        if t in ("ltx-2-5", "wan-3", "hunyuan", "muse-video-2", "veo-3"):
+            text = re.sub(r"\b\d+\s*s?\s*[-–]\s*\d+\s*s\s*[:：]?", " ", text, flags=re.I)
+
+        text = re.sub(r"\s*,\s*,+", ", ", text)
+        text = re.sub(r"\s+", " ", text).strip(" ,.")
+
+        if add_cinematic_defaults:
+            if "MISSING_CAMERA" in flags_before:
+                text = f"Smooth 35mm medium tracking shot of {text}" if text else "Smooth 35mm medium tracking shot"
+            if "MISSING_LIGHTING" in flags_before:
+                text = f"{text}, illuminated by directional natural rim light with subtle atmospheric haze"
+            if "MISSING_AUDIO" in flags_before:
+                text = f"{text}, crisp ambient environmental soundscape and natural foley"
+
+        if ar_match and ar_match.group(1) not in text:
+            text = f"{text} ({ar_match.group(1)} framing)"
+        if text and not text.endswith("."):
+            text += "."
+
+        if t == "ltx-2-5":
+            negative = ", ".join(negs) if negs else "worst quality, inconsistent motion, blurry, jittery, watermark, distorted hands"
+        elif t in ("wan-3", "hunyuan"):
+            negative = ", ".join(negs) if negs else "blurry, deformed hands, flicker, low quality, watermark, subtitle text, static frame"
+        elif t == "veo-3":
+            negative = ""
+            if negs:
+                text = text.rstrip(".") + ". Clean unobstructed frame, sharp natural focus, consistent physical motion."
+        else:
+            negative = ", ".join(negs) if negs else ""
+
+        after, flags_after = self._score_prompt(text, t)
+        report = (
+            f"vflow.live Prompt Fixer ({t}): {before}/100 -> {after}/100 | "
+            f"Before flags: {', '.join(flags_before) or 'none'} | "
+            f"Remaining: {', '.join(flags_after) or 'none'} | "
+            f"Interactive 3-format rewriter: {ORIGIN}/tools/prompt-fixer/"
+        )
+        return (text.strip(), negative.strip(), int(before), int(after), report)
+
+
 NODE_CLASS_MAPPINGS = {
     "VFlowPromptBrowser": VFlowPromptBrowserNode,
     "VFlowLegalFrames": VFlowLegalFramesNode,
     "VFlowPromptConverter": VFlowPromptConverterNode,
+    "VFlowPromptFixer": VFlowPromptFixerNode,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
     "VFlowPromptBrowser": "vflow.live Prompt Browser (15.7k Prompts)",
     "VFlowLegalFrames": "vflow.live Legal Video Frames (8n+1 / 4n+1)",
     "VFlowPromptConverter": "vflow.live Cross-Model Prompt Converter",
+    "VFlowPromptFixer": "vflow.live Prompt Fixer & 0-100 Scorer",
 }

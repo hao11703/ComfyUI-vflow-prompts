@@ -17,6 +17,7 @@ Then drag any `.json` file directly into ComfyUI:
 | 3 | [`03-wan-3-0-i2v-first-last-frame-vflow.json`](03-wan-3-0-i2v-first-last-frame-vflow.json) | **Wan 3.0 I2V** (`4n+1`, `16px`) | Image-to-Video product / character animation from a start keyframe |
 | 4 | [`04-ltx-2-5-low-vram-12gb-gguf-vflow.json`](04-ltx-2-5-low-vram-12gb-gguf-vflow.json) | **LTX-2.5 FP8/GGUF** (`8n+1`, `32px`) | 8GB–12GB GPUs (`97` frames @ `768×512` + `VAEDecodeTiled`) |
 | 5 | [`05-multi-model-prompt-remix-studio-vflow.json`](05-multi-model-prompt-remix-studio-vflow.json) | **Kling / Seedance / MAGI-2 → LTX-2.5 & Wan 3.0** | Zero-GPU prompt mining & dual-model syntax translation from `vflow.live` |
+| 6 | [`06-prompt-fixer-ltx-wan-cleaner-vflow.json`](06-prompt-fixer-ltx-wan-cleaner-vflow.json) | **LTX-2.5 / Wan 3.0 (`VFlowPromptFixer`)** | Scores raw prompts `0–100`, strips dead buzzwords/flags, and outputs clean Positive + Negative CLIP inputs |
 
 ## Legal Frame & Resolution Reference
 
