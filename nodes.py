@@ -1,7 +1,8 @@
 """
-ComfyUI-vflow-prompts — Zero-dependency ComfyUI Custom Nodes for vflow.live
-1. VFlowPromptBrowser: Search 15,171 verified playable prompts from Cloudflare-cached V3 index
+ComfyUI-vflow-prompts v1.1.0 — Zero-dependency ComfyUI Custom Nodes for vflow.live
+1. VFlowPromptBrowser: Search 15,770+ verified playable prompts from Cloudflare-cached V3 index
 2. VFlowLegalFrames: Compute exact 8n+1 (LTX-2.5) / 4n+1 (Wan 3.0 & HunyuanVideo) frames + 32px/16px snapped WxH
+3. VFlowPromptConverter: Deterministic cross-model prompt syntax conversion (positive + negative outputs)
 """
 import json
 import os
@@ -18,13 +19,19 @@ os.makedirs(CACHE_DIR, exist_ok=True)
 
 
 def _http_get_bytes(url: str) -> bytes:
-    headers = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", "Accept": "*/*"}
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "*/*",
+    }
     try:
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=20) as r:
             return r.read()
     except Exception:
-        return subprocess.check_output(["curl", "-sSfL", "--compressed", "-A", headers["User-Agent"], url], timeout=25)
+        return subprocess.check_output(
+            ["curl", "-sSfL", "--compressed", "-A", headers["User-Agent"], url],
+            timeout=25,
+        )
 
 
 def _fetch_cached(rel_path: str) -> bytes:
@@ -58,30 +65,87 @@ class VFlowPromptBrowserNode:
         return {
             "required": {
                 "query": ("STRING", {"default": "cinematic", "multiline": False}),
-                "model": (["any", "wan-3", "seedance-2-5", "kling", "magi-2", "minimax-h3", "sora-2", "veo-3", "grok-imagine"],),
-                "camera": (["any", "orbit", "tracking", "push-in", "pull-out", "aerial/drone", "dolly", "handheld", "macro", "slow motion"],),
+                "model": ([
+                    "any",
+                    "wan-3",
+                    "kling",
+                    "seedance-2-5",
+                    "magi-2",
+                    "minimax-h3",
+                    "gemini-omni-1-2-flash",
+                    "seedance-2-0",
+                    "sora-2",
+                    "veo-3",
+                    "grok-imagine",
+                ],),
+                "camera": ([
+                    "any",
+                    "orbit",
+                    "tracking",
+                    "push-in",
+                    "pull-out",
+                    "aerial/drone",
+                    "dolly",
+                    "handheld",
+                    "macro",
+                    "slow motion",
+                ],),
                 "result_index": ("INT", {"default": 0, "min": 0, "max": 50}),
-            }
+            },
+            "optional": {
+                "lighting": ([
+                    "any",
+                    "natural light",
+                    "golden hour",
+                    "volumetric",
+                    "neon",
+                    "warm tone",
+                    "dramatic lighting",
+                    "cinematic lighting",
+                    "soft light",
+                    "low-key",
+                ],),
+                "category": ([
+                    "any",
+                    "cinematic-realistic",
+                    "brand-commercial",
+                    "anime",
+                    "sci-fi-cyberpunk",
+                    "fantasy-magical",
+                    "short-film",
+                    "nature-landscape",
+                    "food-cooking",
+                    "action-fight",
+                ],),
+            },
         }
 
-    RETURN_TYPES = ("STRING", "STRING", "STRING")
-    RETURN_NAMES = ("prompt_text", "vflow_url", "video_mp4_url")
+    RETURN_TYPES = ("STRING", "STRING", "STRING", "STRING")
+    RETURN_NAMES = ("prompt_text", "vflow_url", "video_mp4_url", "creator_url")
     FUNCTION = "fetch_prompt"
     CATEGORY = "vflow.live"
 
-    def fetch_prompt(self, query, model, camera, result_index):
-        hdr, cam_arr, _, cat_arr, meta_arr = _load_v3()
+    def fetch_prompt(self, query, model, camera, result_index, lighting="any", category="any"):
+        hdr, cam_arr, lit_arr, cat_arr, meta_arr = _load_v3()
         lines = _fetch_cached("search.txt").decode("utf-8", "replace").split("\n")
         q = (query or "").strip().lower()
         mod_idx = hdr["mod"].index(model) if model != "any" and model in hdr["mod"] else -1
         cam_idx = next((i for i, c in enumerate(hdr["cam"]) if camera != "any" and camera.lower() in c.lower()), -1)
+        lit_idx = next((i for i, l in enumerate(hdr["lit"]) if lighting != "any" and lighting.lower() in l.lower()), -1)
+        cat_idx = next((i for i, c in enumerate(hdr["catslug"]) if category != "any" and category.lower() in c.lower()), -1)
         cm = (1 << cam_idx) if cam_idx >= 0 else 0
+        lm = (1 << lit_idx) if lit_idx >= 0 else 0
+        km_filter = (1 << cat_idx) if cat_idx >= 0 else 0
 
         hits = []
         for i in range(hdr["n"]):
             if mod_idx >= 0 and (meta_arr[i] & 15) != mod_idx:
                 continue
             if cm and (cam_arr[i] & cm) == 0:
+                continue
+            if lm and (lit_arr[i] & lm) == 0:
+                continue
+            if km_filter and (cat_arr[i] & km_filter) == 0:
                 continue
             if q and q not in (lines[i] if i < len(lines) else ""):
                 continue
@@ -90,13 +154,18 @@ class VFlowPromptBrowserNode:
                 break
 
         if not hits:
-            return ("", f"{ORIGIN}/browse/", "")
+            return ("", f"{ORIGIN}/browse/", "", f"{ORIGIN}/creators/")
 
         row_i = hits[min(result_index, len(hits) - 1)]
         cs = hdr.get("chunkSize", 512)
         ci = row_i // cs
         chunk = json.loads(_fetch_cached(f"chunks/c-{ci:03d}.json").decode("utf-8"))
         row = chunk["r"][row_i - ci * cs]
+        author_arr = chunk.get("a", [])
+        author_entry = author_arr[row[3]] if isinstance(row[3], int) and row[3] < len(author_arr) else ["creator", ""]
+        handle = str(author_entry[0]).lstrip("@")
+        creator_url = f"{ORIGIN}/creators/{handle}/" if handle else f"{ORIGIN}/creators/"
+
         mod_slug = hdr["mod"][meta_arr[row_i] & 15]
         km = cat_arr[row_i]
         cat_candidates = []
@@ -109,7 +178,6 @@ class VFlowPromptBrowserNode:
             cat_candidates = ["cinematic-realistic"]
         vid_url = row[4] if str(row[4]).startswith("http") else f"https://video.twimg.com{row[4]}"
 
-        # Fetch canonical prompt text from vflow.live (try all category bits if multi-category)
         page_url = f"{ORIGIN}/prompts/{mod_slug}/{cat_candidates[0]}/{row[0]}/"
         html = ""
         for cat_slug in cat_candidates:
@@ -124,7 +192,7 @@ class VFlowPromptBrowserNode:
         prompt_text = m.group(1).strip() if m else row[1]
         for k, v in [("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", '"'), ("&#39;", "'")]:
             prompt_text = prompt_text.replace(k, v)
-        return (prompt_text, page_url, vid_url)
+        return (prompt_text, page_url, vid_url, creator_url)
 
 
 class VFlowLegalFramesNode:
@@ -132,8 +200,12 @@ class VFlowLegalFramesNode:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "model": (["ltx-2-5 (8n+1, 32px)", "wan-3 / wan-2.2 (4n+1, 16px)", "hunyuan (4n+1, 16px)"],),
-                "seconds": ("FLOAT", {"default": 5.0, "min": 1.0, "max": 20.0, "step": 0.5}),
+                "model": ([
+                    "ltx-2-5 (8n+1, 32px)",
+                    "wan-3 / wan-2.6 / wan-2.2 (4n+1, 16px)",
+                    "hunyuan (4n+1, 16px)",
+                ],),
+                "seconds": ("FLOAT", {"default": 5.0, "min": 1.0, "max": 45.0, "step": 0.5}),
                 "fps": ("INT", {"default": 24, "min": 8, "max": 60}),
                 "width": ("INT", {"default": 1280, "min": 256, "max": 2048, "step": 16}),
                 "height": ("INT", {"default": 720, "min": 256, "max": 2048, "step": 16}),
@@ -154,11 +226,101 @@ class VFlowLegalFramesNode:
         return (int(frames), int(w), int(h), round(frames / fps, 2))
 
 
+class VFlowPromptConverterNode:
+    """Convert any AI video prompt into model-tuned positive + negative CLIP prompts."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "prompt": ("STRING", {"default": "0s-4s: Slow tracking shot of a neon-lit ramen stall in Tokyo rain. 4s-8s: Steam rises as the chef slides a bowl forward. --ar 16:9 --no watermark, blurry", "multiline": True}),
+                "target_model": ([
+                    "ltx-2-5",
+                    "wan-3",
+                    "kling-4-5",
+                    "seedance-2-6",
+                    "seedance-2-5",
+                    "muse-video-2",
+                    "veo-3",
+                    "minimax-h3",
+                    "magi-2",
+                    "sora-2",
+                ],),
+            }
+        }
+
+    RETURN_TYPES = ("STRING", "STRING", "STRING")
+    RETURN_NAMES = ("positive_prompt", "negative_prompt", "conversion_notes")
+    FUNCTION = "convert"
+    CATEGORY = "vflow.live"
+
+    def convert(self, prompt, target_model):
+        text = (prompt or "").strip()
+        t = (target_model or "ltx-2-5").lower()
+        notes = []
+        negs = []
+
+        def _cap_neg(m):
+            negs.append(m.group(1).strip())
+            return ""
+
+        text = re.sub(r"--no\s+([^\n]+)", _cap_neg, text, flags=re.I)
+        text = re.sub(r"(?:negative\s*prompt|avoid)\s*[:：]\s*([^\n]+)", _cap_neg, text, flags=re.I)
+
+        ar_match = re.search(r"--ar\s+(\d+:\d+)", text, flags=re.I)
+        if ar_match:
+            text = re.sub(r"--(?:ar|v|stylize|chaos|s|c|q|iw)\s+\S+", "", text, flags=re.I)
+            notes.append(f"Converted --ar {ar_match.group(1)} flag to natural framing.")
+
+        if t in ("ltx-2-5", "wan-3", "veo-3", "sora-2", "magi-2"):
+            ts_re = re.compile(r"\b\d+\s*s?\s*[-–]\s*\d+\s*s\s*[:：]?", flags=re.I)
+            if ts_re.search(text):
+                idx = [0]
+                def _repl(_):
+                    idx[0] += 1
+                    return "Opening shot:" if idx[0] == 1 else "Then:"
+                text = ts_re.sub(_repl, text)
+                notes.append(f"Converted timestamped beats to continuous sequential prose for {t}.")
+
+        if t == "ltx-2-5":
+            text = re.sub(r"^(?:Opening shot|Shot\s*\d+|Then)\s*[:：]\s*", "", text, flags=re.I | re.M)
+            text = re.sub(r"\s+", " ", text).strip()
+            negative = ", ".join(negs) if negs else "worst quality, inconsistent motion, blurry, jittery, watermark, distorted hands"
+            notes.append("Formatted as single continuous present-tense paragraph for LTX-2.5 (use 8n+1 frames & 32px resolution).")
+        elif t == "wan-3":
+            text = re.sub(r"\s+", " ", text).strip()
+            negative = ", ".join(negs) if negs else "blurry, deformed hands, flicker, low quality, watermark, subtitle text, static frame"
+            notes.append("Separated dedicated negative_prompt for Wan 3.0 / ComfyUI (use 4n+1 frames & 16px resolution).")
+        elif t == "veo-3":
+            text = re.sub(r"(?:no|don't|do not|without|avoid)\s+[^.!?\n]*(?:blur|watermark|subtitle|caption|text|logo|distort|jitter|artifact)[^.!?\n]*[.!?]?", "", text, flags=re.I)
+            text = re.sub(r"\s+", " ", text).strip()
+            if negs:
+                text = text.rstrip(".") + ". Clean unobstructed frame, sharp natural focus, physically consistent motion."
+            negative = ""
+            notes.append("Google Veo 3 prefers positive clarity clauses over negative prompts.")
+        elif t in ("kling-4-5", "seedance-2-6", "seedance-2-5"):
+            text = re.sub(r"\s+", " ", text).strip()
+            negative = ", ".join(negs) if negs else ""
+            notes.append(f"Preserved timestamped beat & multi-reference structure for {t}.")
+        else:
+            text = re.sub(r"\s+", " ", text).strip()
+            negative = ", ".join(negs) if negs else ""
+            notes.append(f"Cleaned prompt flags for {t}.")
+
+        if ar_match and ar_match.group(1) not in text:
+            text = f"{text.rstrip()} ({ar_match.group(1)} aspect ratio)"
+
+        notes.append(f"More rules & playable examples: {ORIGIN}/tools/prompt-translator/")
+        return (text.strip(), negative.strip(), " | ".join(notes))
+
+
 NODE_CLASS_MAPPINGS = {
     "VFlowPromptBrowser": VFlowPromptBrowserNode,
     "VFlowLegalFrames": VFlowLegalFramesNode,
+    "VFlowPromptConverter": VFlowPromptConverterNode,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
-    "VFlowPromptBrowser": "vflow.live Prompt Browser (15k Prompts)",
+    "VFlowPromptBrowser": "vflow.live Prompt Browser (15.7k Prompts)",
     "VFlowLegalFrames": "vflow.live Legal Video Frames (8n+1 / 4n+1)",
+    "VFlowPromptConverter": "vflow.live Cross-Model Prompt Converter",
 }

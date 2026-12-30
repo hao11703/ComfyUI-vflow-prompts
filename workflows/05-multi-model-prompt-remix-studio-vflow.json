@@ -1,0 +1,354 @@
+{
+  "last_node_id": 6,
+  "last_link_id": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "Note",
+      "pos": [
+        40,
+        20
+      ],
+      "size": [
+        740,
+        195
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "vflow.live \u2014 Multi-Model Prompt Remix Studio (Zero GPU Required)",
+      "properties": {
+        "text": ""
+      },
+      "widgets_values": [
+        "Pull any verified Kling 4.5 / Seedance 2.5 / MAGI-2 / MiniMax H3 prompt from vflow.live's 15,770+ playable library\nand simultaneously translate it for LTX-2.5 (continuous prose) AND Wan 3.0 (positive + negative split) with exact legal frame math!\n\n\u2022 Install nodes: comfy node install comfyui-vflow-prompts\n\u2022 Web Prompt Translator: https://vflow.live/tools/prompt-translator/\n\u2022 Visual Prompt Builder: https://vflow.live/generator/\n\u2022 ComfyUI Frame & VRAM Calculator: https://vflow.live/tools/comfyui-video-calculator/"
+      ],
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 2,
+      "type": "VFlowPromptBrowser",
+      "pos": [
+        40,
+        250
+      ],
+      "size": [
+        360,
+        220
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "prompt_text",
+          "type": "STRING",
+          "slot_index": 0,
+          "links": [
+            1,
+            2
+          ]
+        },
+        {
+          "name": "vflow_url",
+          "type": "STRING",
+          "slot_index": 1,
+          "links": []
+        },
+        {
+          "name": "video_mp4_url",
+          "type": "STRING",
+          "slot_index": 2,
+          "links": []
+        },
+        {
+          "name": "creator_url",
+          "type": "STRING",
+          "slot_index": 3,
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VFlowPromptBrowser"
+      },
+      "widgets_values": [
+        "anime",
+        "kling",
+        "any",
+        0,
+        "any",
+        "anime"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "VFlowPromptConverter",
+      "pos": [
+        460,
+        250
+      ],
+      "size": [
+        340,
+        150
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "link": 1,
+          "widget": {
+            "name": "prompt"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive_prompt",
+          "type": "STRING",
+          "slot_index": 0,
+          "links": []
+        },
+        {
+          "name": "negative_prompt",
+          "type": "STRING",
+          "slot_index": 1,
+          "links": []
+        },
+        {
+          "name": "conversion_notes",
+          "type": "STRING",
+          "slot_index": 2,
+          "links": []
+        }
+      ],
+      "title": "Convert -> LTX-2.5 Prose",
+      "properties": {
+        "Node name for S&R": "VFlowPromptConverter"
+      },
+      "widgets_values": [
+        "",
+        "ltx-2-5"
+      ]
+    },
+    {
+      "id": 4,
+      "type": "VFlowPromptConverter",
+      "pos": [
+        460,
+        440
+      ],
+      "size": [
+        340,
+        150
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "link": 2,
+          "widget": {
+            "name": "prompt"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive_prompt",
+          "type": "STRING",
+          "slot_index": 0,
+          "links": []
+        },
+        {
+          "name": "negative_prompt",
+          "type": "STRING",
+          "slot_index": 1,
+          "links": []
+        },
+        {
+          "name": "conversion_notes",
+          "type": "STRING",
+          "slot_index": 2,
+          "links": []
+        }
+      ],
+      "title": "Convert -> Wan 3.0 Pos/Neg",
+      "properties": {
+        "Node name for S&R": "VFlowPromptConverter"
+      },
+      "widgets_values": [
+        "",
+        "wan-3"
+      ]
+    },
+    {
+      "id": 5,
+      "type": "VFlowLegalFrames",
+      "pos": [
+        40,
+        510
+      ],
+      "size": [
+        360,
+        185
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "valid_frames",
+          "type": "INT",
+          "slot_index": 0,
+          "links": []
+        },
+        {
+          "name": "snapped_width",
+          "type": "INT",
+          "slot_index": 1,
+          "links": []
+        },
+        {
+          "name": "snapped_height",
+          "type": "INT",
+          "slot_index": 2,
+          "links": []
+        },
+        {
+          "name": "actual_seconds",
+          "type": "FLOAT",
+          "slot_index": 3,
+          "links": []
+        }
+      ],
+      "title": "LTX-2.5 Frame Math (8n+1)",
+      "properties": {
+        "Node name for S&R": "VFlowLegalFrames"
+      },
+      "widgets_values": [
+        "ltx-2-5 (8n+1, 32px)",
+        5.0,
+        24,
+        1280,
+        720
+      ]
+    },
+    {
+      "id": 6,
+      "type": "VFlowLegalFrames",
+      "pos": [
+        460,
+        625
+      ],
+      "size": [
+        340,
+        185
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "valid_frames",
+          "type": "INT",
+          "slot_index": 0,
+          "links": []
+        },
+        {
+          "name": "snapped_width",
+          "type": "INT",
+          "slot_index": 1,
+          "links": []
+        },
+        {
+          "name": "snapped_height",
+          "type": "INT",
+          "slot_index": 2,
+          "links": []
+        },
+        {
+          "name": "actual_seconds",
+          "type": "FLOAT",
+          "slot_index": 3,
+          "links": []
+        }
+      ],
+      "title": "Wan 3.0 Frame Math (4n+1)",
+      "properties": {
+        "Node name for S&R": "VFlowLegalFrames"
+      },
+      "widgets_values": [
+        "wan-3 / wan-2.6 / wan-2.2 (4n+1, 16px)",
+        5.0,
+        16,
+        832,
+        480
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      2,
+      0,
+      3,
+      0,
+      "STRING"
+    ],
+    [
+      2,
+      2,
+      0,
+      4,
+      0,
+      "STRING"
+    ]
+  ],
+  "groups": [
+    {
+      "title": "Source Prompt Browser (15,770+ Playable Clips)",
+      "bounding": [
+        25,
+        225,
+        390,
+        490
+      ],
+      "color": "#2a5a44"
+    },
+    {
+      "title": "Parallel LTX-2.5 & Wan 3.0 Converters + Frame Math",
+      "bounding": [
+        445,
+        225,
+        370,
+        600
+      ],
+      "color": "#334b6b"
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.9,
+      "offset": [
+        40,
+        40
+      ]
+    },
+    "vflow_workflow_title": "Multi-Model AI Video Prompt Remix Studio (vflow.live)",
+    "vflow_homepage": "https://vflow.live/tools/comfyui-video-calculator/",
+    "vflow_repo": "https://github.com/hao11703/ComfyUI-vflow-prompts"
+  },
+  "version": 0.4
+}
